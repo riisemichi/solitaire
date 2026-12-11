@@ -20,7 +20,7 @@
 :root{color-scheme:light dark;--felt1:light-dark(#1f7d52,#145238);--felt2:light-dark(#0b4a30,#05231a);--ink:#f4f1e8;--bar:light-dark(rgba(3,30,20,.5),rgba(0,0,0,.45));--accent:#ffd34d;--red:#c81e32;--blk:#16181d;--paper:light-dark(#fffdf6,#ebe7da)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{height:100%;margin:0}
+html,body{height:100%;margin:0;position:fixed;inset:0;overflow:hidden;touch-action:none;overscroll-behavior:none}
 html{background:var(--felt2)}
 body{background:radial-gradient(120% 90% at 50% 18%,var(--felt1),var(--felt2));color:var(--ink);font:500 16px/1.3 Barlow,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 button{font:600 15px/1 Barlow,system-ui,sans-serif;touch-action:manipulation;cursor:pointer}
@@ -371,6 +371,12 @@ $('bDraw').onclick=()=>{
   updInfo();save();
 };
 addEventListener('pagehide',save);
+const noDef=e=>e.preventDefault();
+board.addEventListener('touchstart',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});
+board.addEventListener('touchend',noDef,{passive:false});
+document.addEventListener('dblclick',noDef,{passive:false});
+['gesturestart','gesturechange'].forEach(t=>document.addEventListener(t,noDef,{passive:false}));
+addEventListener('scroll',()=>{if(scrollX||scrollY)scrollTo(0,0)});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
 
 const had=load();
