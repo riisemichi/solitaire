@@ -266,7 +266,7 @@ function tapMove(loc){
   const order=[0,1,2,3,4,5,6].map(k=>loc.pile==='tab'?(loc.i+1+k)%7:k);
   for(const i of order)if(S.tab[i].length&&legal(loc,{pile:'tab',i}))return doMove(loc,{pile:'tab',i});
   if(!(loc.pile==='tab'&&loc.idx===0))for(const i of order)if(!S.tab[i].length&&legal(loc,{pile:'tab',i}))return doMove(loc,{pile:'tab',i});
-  shake(arr[loc.idx].id);
+  arr.slice(loc.idx).forEach(c=>shake(c.id));
 }
 
 function dropTarget(d){
