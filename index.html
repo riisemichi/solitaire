@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Solitaire</title>
-<meta name="claude:search" content="A Klondike solitaire card game laid out for a foldable iPhone, switching between a tall layout on the outer screen and a wide layout when unfolded. Tap or drag cards to move them, with undo, hints, draw-one or draw-three and auto-finish. The table sits in the lower part of the screen with the deck at the right, for one-handed play. Cards sit on a green felt table with red patterned backs. Also known as patience.">
+<meta name="claude:search" content="A Klondike solitaire card game laid out for a foldable iPhone, switching between a tall layout on the outer screen and a wide layout when unfolded. Tap or drag cards to move them, with undo, hints, a no-moves-left warning, draw-one or draw-three and auto-finish. The table sits in the lower part of the screen with the deck at the right, for one-handed play. Cards sit on a green felt table with red patterned backs. Also known as patience.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Solitaire">
@@ -93,6 +93,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   <button id="bHint">Hint</button>
 </nav>
 <div class="sheet" id="dlg" hidden><div class="panel"><h2>New game?</h2><p>Your current game will be lost.</p><div class="row"><button id="dNo">Keep playing</button><button id="dYes" class="pri">Deal</button></div></div></div>
+<div class="sheet" id="stuck" hidden><div class="panel"><h2>No moves left</h2><p>None of the cards on the table or in the deck can be played.</p><div class="row"><button id="sUndo">Undo</button><button id="sNew" class="pri">New game</button></div><button id="sKeep" style="width:100%;margin-top:8px;background:transparent">Look at the table</button></div></div>
 <div class="sheet" id="win" hidden><div class="panel"><h2>Solved!</h2><p id="winTxt"></p><button id="wNew" class="pri" style="width:100%">Deal again</button></div></div>
 <div id="toast" hidden></div>
 
@@ -192,7 +193,7 @@ function deal(){
   let k=0;
   for(let r=0;r<7;r++)for(let c=r;c<7;c++)S.tab[c].push({id:d[k++],up:r===c});
   while(k<52)S.stock.push({id:d[k++],up:false});
-  hist=[];finishing=false;pref.played++;
+  hist=[];finishing=false;pref.played++;clearTimeout(stuckT);$('stuck').hidden=true;
   layout();
   board.classList.add('noanim');
   Object.values(els).forEach((el,i)=>{el.style.transition='';el.style.transitionDelay='';place(+el.dataset.id,L.stock.x,L.stock.y,1+i,false)});
@@ -216,12 +217,31 @@ function locate(id){
 function legal(loc,dest){
   if(dest.pile===loc.pile&&dest.i===loc.i)return false;
   const arr=pileArr(loc),c=arr[loc.idx];if(!c||!c.up)return false;
-  const n=arr.length-loc.idx,da=destArr(dest),t=da[da.length-1],s=sOf(c.id),r=rOf(c.id);
+  return fits(c.id,dest,arr.length-loc.idx);
+}
+function fits(id,dest,n){
+  const da=destArr(dest),t=da[da.length-1],s=sOf(id),r=rOf(id);
   if(dest.pile==='found'){if(n!==1)return false;return t?(sOf(t.id)===s&&r===rOf(t.id)+1):r===1}
   return t?(t.up&&RED(sOf(t.id))!==RED(s)&&r===rOf(t.id)-1):r===13;
 }
+function reachable(){
+  const tops=new Set();let st=S.stock.map(c=>c.id),w=S.waste.map(c=>c.id);
+  if(w.length)tops.add(w[w.length-1]);
+  const lim=2*(Math.ceil((st.length+w.length)/S.draw)+2);
+  for(let k=0;k<lim;k++){
+    if(!st.length){if(!w.length)break;st=w.reverse();w=[];continue}
+    for(let j=0;j<S.draw&&st.length;j++)w.push(st.pop());
+    tops.add(w[w.length-1]);
+  }
+  return[...tops];
+}
 function snap(){hist.push(JSON.stringify(S));if(hist.length>300)hist.shift()}
-function after(fly){startTimer();render(fly);updInfo();save();checkEnd()}
+let stuckT;
+function after(fly){startTimer();render(fly);updInfo();save();checkEnd();checkStuck()}
+function checkStuck(){
+  clearTimeout(stuckT);
+  stuckT=setTimeout(()=>{if(!finishing&&!S.won&&!drag&&!findHint())$('stuck').hidden=false},600);
+}
 function doMove(loc,dest){
   snap();
   const src=pileArr(loc),moved=src.splice(loc.idx);
@@ -328,17 +348,27 @@ function win(){
 
 function clearHints(){document.querySelectorAll('.hint').forEach(e=>e.classList.remove('hint'))}
 function findHint(){
+  const reach=reachable(),F=[0,1,2,3],T=[0,1,2,3,4,5,6];
   const tops=[];
   if(S.waste.length)tops.push({pile:'waste',i:0,idx:S.waste.length-1});
   S.tab.forEach((col,i)=>{if(col.length)tops.push({pile:'tab',i,idx:col.length-1})});
-  for(const loc of tops)for(let f=0;f<4;f++)if(legal(loc,{pile:'found',i:f}))return{loc,dest:{pile:'found',i:f}};
-  for(let i=0;i<7;i++){
+  for(const loc of tops)for(const f of F)if(legal(loc,{pile:'found',i:f}))return{loc,dest:{pile:'found',i:f}};
+  const kingWaiting=S.tab.some(col=>{const fu=col.findIndex(c=>c.up);return fu>0&&rOf(col[fu].id)===13})||reach.some(id=>rOf(id)===13);
+  for(const i of T){
     const col=S.tab[i],fu=col.findIndex(c=>c.up);if(fu<0)continue;
     const loc={pile:'tab',i,idx:fu};
-    for(let t=0;t<7;t++){if(fu===0&&!S.tab[t].length)continue;if(legal(loc,{pile:'tab',i:t}))return{loc,dest:{pile:'tab',i:t}}}
+    for(const t of T){
+      if(fu===0&&(!S.tab[t].length||!kingWaiting))continue;
+      if(legal(loc,{pile:'tab',i:t}))return{loc,dest:{pile:'tab',i:t}};
+    }
+    for(let j=fu+1;j<col.length;j++){
+      if(!F.some(f=>fits(col[j-1].id,{pile:'found',i:f},1)))continue;
+      const l2={pile:'tab',i,idx:j};
+      for(const t of T)if(legal(l2,{pile:'tab',i:t}))return{loc:l2,dest:{pile:'tab',i:t}};
+    }
   }
-  if(S.waste.length){const loc={pile:'waste',i:0,idx:S.waste.length-1};for(let t=0;t<7;t++)if(legal(loc,{pile:'tab',i:t}))return{loc,dest:{pile:'tab',i:t}}}
-  if(S.stock.length||S.waste.length)return{stock:true};
+  if(S.waste.length){const loc={pile:'waste',i:0,idx:S.waste.length-1};for(const t of T)if(legal(loc,{pile:'tab',i:t}))return{loc,dest:{pile:'tab',i:t}}}
+  if(reach.some(id=>F.some(f=>fits(id,{pile:'found',i:f},1))||T.some(t=>fits(id,{pile:'tab',i:t},1))))return{stock:true};
   return null;
 }
 function hint(){
@@ -356,10 +386,15 @@ function hint(){
 }
 
 $('bHint').onclick=hint;
-$('bUndo').onclick=()=>{
+function undo(){
   if(!hist.length||finishing||S.won)return;
-  const t=S.time;S=JSON.parse(hist.pop());S.time=t;clearHints();render();updInfo();save();
-};
+  clearTimeout(stuckT);
+  const t=S.time;S=JSON.parse(hist.pop());S.time=t;clearHints();layout();render();updInfo();save();
+}
+$('bUndo').onclick=undo;
+$('sUndo').onclick=()=>{$('stuck').hidden=true;undo()};
+$('sNew').onclick=()=>{$('stuck').hidden=true;deal()};
+$('sKeep').onclick=()=>$('stuck').hidden=true;
 $('bNew').onclick=()=>{if(S.moves>0&&!S.won)$('dlg').hidden=false;else deal()};
 $('dNo').onclick=()=>$('dlg').hidden=true;
 $('dYes').onclick=()=>{$('dlg').hidden=true;deal()};
@@ -381,7 +416,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
 
 const had=load();
 layout();
-if(had&&!S.won){render();updInfo();if(S.moves)startTimer()}else deal();
+if(had&&!S.won){render();updInfo();if(S.moves)startTimer();checkStuck()}else deal();
 
 const ro=new ResizeObserver(()=>{
   if(board.clientWidth+'x'+board.clientHeight===lastSize)return;
